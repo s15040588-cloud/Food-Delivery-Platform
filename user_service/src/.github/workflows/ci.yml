@@ -1,0 +1,75 @@
+name: CI - Build, Test & Docker
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      JAVA_VERSION: '17'
+      GRADLE_OPTS: '-Dorg.gradle.jvmargs=-Xmx2g'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK ${{ env.JAVA_VERSION }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Cache Gradle packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x ./gradlew
+
+      - name: Run tests and build jar
+        run: ./gradlew clean build --no-daemon
+
+      - name: Build Docker image
+        # Optional: if you want to push to registry, replace build with login+push steps
+        run: docker build -t user-service:${{ github.sha }} .
+
+      # Optional: push image to DockerHub / GHCR
+      - name: Login to DockerHub
+        if: false
+        uses: docker/login-action@v2
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Push image to DockerHub
+        if: false
+        run: |
+          docker tag user-service:${{ github.sha }} ${DOCKERHUB_USERNAME}/user-service:${{ github.sha }}
+          docker push ${DOCKERHUB_USERNAME}/user-service:${{ github.sha }}
+
+      - name: Upload artifact (jar)
+        uses: actions/upload-artifact@v4
+        with:
+          name: user-service-jar
+          path: build/libs/*.jar
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v2
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tag and push to GHCR
+        run: |
+          docker tag user-service:${{ github.sha }} ghcr.io/${{ github.repository_owner }}/user-service:${{ github.sha }}
+          docker push ghcr.io/${{ github.repository_owner }}/user-service:${{ github.sha }}

@@ -1,0 +1,170 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+
+env:
+  JAVA_VERSION: '17'
+  GRADLE_VERSION: '8.5'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        service: [user_service, restaurant_service, order_service, api_gateway]
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Set up JDK ${{ env.JAVA_VERSION }}
+      uses: actions/setup-java@v4
+      with:
+        java-version: ${{ env.JAVA_VERSION }}
+        distribution: 'temurin'
+        
+    - name: Cache Gradle packages
+      uses: actions/cache@v3
+      with:
+        path: |
+          ~/.gradle/caches
+          ~/.gradle/wrapper
+        key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+        restore-keys: |
+          ${{ runner.os }}-gradle-
+    
+    - name: Grant execute permission for gradlew
+      run: chmod +x ${{ matrix.service }}/gradlew
+      
+    - name: Run unit tests
+      run: |
+        cd ${{ matrix.service }}
+        ./gradlew test --no-daemon
+        
+    - name: Run integration tests
+      run: |
+        cd ${{ matrix.service }}
+        ./gradlew integrationTest --no-daemon
+        
+    - name: Generate test coverage report
+      run: |
+        cd ${{ matrix.service }}
+        ./gradlew jacocoTestReport --no-daemon
+        
+    - name: Upload coverage reports to Codecov
+      uses: codecov/codecov-action@v3
+      with:
+        file: ${{ matrix.service }}/build/reports/jacoco/test/jacocoTestReport.xml
+        flags: ${{ matrix.service }}
+        name: ${{ matrix.service }}-coverage
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        service: [user_service, restaurant_service, order_service, api_gateway]
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Set up JDK ${{ env.JAVA_VERSION }}
+      uses: actions/setup-java@v4
+      with:
+        java-version: ${{ env.JAVA_VERSION }}
+        distribution: 'temurin'
+        
+    - name: Cache Gradle packages
+      uses: actions/cache@v3
+      with:
+        path: |
+          ~/.gradle/caches
+          ~/.gradle/wrapper
+        key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+        restore-keys: |
+          ${{ runner.os }}-gradle-
+    
+    - name: Grant execute permission for gradlew
+      run: chmod +x ${{ matrix.service }}/gradlew
+      
+    - name: Build with Gradle
+      run: |
+        cd ${{ matrix.service }}
+        ./gradlew clean build -x test --no-daemon
+        
+    - name: Build Docker image
+      run: |
+        cd ${{ matrix.service }}
+        docker build -t food-delivery/${{ matrix.service }}:${{ github.sha }} .
+        
+    - name: Save Docker image
+      run: docker save food-delivery/${{ matrix.service }}:${{ github.sha }} | gzip > ${{ matrix.service }}-${{ github.sha }}.tar.gz
+        
+    - name: Upload Docker image artifact
+      uses: actions/upload-artifact@v3
+      with:
+        name: ${{ matrix.service }}-image
+        path: ${{ matrix.service }}-${{ github.sha }}.tar.gz
+
+  integration-test:
+    needs: build
+    runs-on: ubuntu-latest
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Download all Docker images
+      uses: actions/download-artifact@v3
+      
+    - name: Load Docker images
+      run: |
+        for service in user_service restaurant_service order_service api_gateway; do
+          if [ -f ${service}-image/${service}-*.tar.gz ]; then
+            docker load < ${service}-image/${service}-*.tar.gz
+          fi
+        done
+        
+    - name: Start services with docker-compose
+      run: |
+        # Update docker-compose to use built images
+        export COMPOSE_PROJECT_NAME=ci-test
+        docker-compose up -d --build
+        
+    - name: Wait for services to be healthy
+      run: |
+        timeout 300 bash -c 'until docker-compose ps | grep -q "healthy"; do sleep 5; done'
+        
+    - name: Run integration tests
+      run: |
+        # Test API Gateway endpoints
+        curl -f http://localhost:8080/actuator/health
+        
+        # Test service endpoints through gateway
+        curl -f http://localhost:8080/api/restaurants
+        
+    - name: Cleanup
+      if: always()
+      run: docker-compose down -v
+
+  security-scan:
+    needs: build
+    runs-on: ubuntu-latest
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Run Trivy vulnerability scanner
+      uses: aquasecurity/trivy-action@master
+      with:
+        scan-type: 'fs'
+        scan-ref: '.'
+        format: 'sarif'
+        output: 'trivy-results.sarif'
+        
+    - name: Upload Trivy scan results to GitHub Security tab
+      uses: github/codeql-action/upload-sarif@v2
+      with:
+        sarif_file: 'trivy-results.sarif'

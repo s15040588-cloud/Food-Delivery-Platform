@@ -1,0 +1,20 @@
+spring:
+  datasource:
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: true
+  flyway:
+    enabled: false
+
+app:
+  files:
+    base-dir: ${java.io.tmpdir}/restaurant-service-tests-uploads
+
+server:
+  port: 0
+
+logging:
+  level:
+    root: INFO

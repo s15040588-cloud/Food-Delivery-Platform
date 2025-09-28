@@ -1,0 +1,7 @@
+target
+.git
+.gitignore
+docker
+*.log
+*.tmp
+1

@@ -1,0 +1,15 @@
+# мастер-файл Liquibase — перечисляет включаемые changelog'и
+  <?xml version="1.0" encoding="UTF-8"?>
+  <databaseChangeLog
+  xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="
+  http://www.liquibase.org/xml/ns/dbchangelog
+  http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.8.xsd">
+  
+  <!-- include other changeSets if есть -->
+  <include file="db/changelog/changes/0001-create-roles-and-user_roles.xml" relativeToChangelogFile="false"/>
+  </databaseChangeLog>
+databaseChangeLog:
+  - include:
+      file: db/changelog/changelog-1-create-users.yaml
