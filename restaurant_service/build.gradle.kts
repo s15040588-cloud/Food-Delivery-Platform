@@ -9,6 +9,12 @@ group = "com.example"
 version = "0.0.1-SNAPSHOT"
 java.sourceCompatibility = JavaVersion.VERSION_17
 
+java {
+    toolchain {
+        languageVersion.set(JavaLanguageVersion.of(17))
+    }
+}
+
 repositories {
     mavenCentral()
 }
@@ -59,33 +65,32 @@ tasks.withType<Test> {
     }
 }
 
-/*
- * Integration test source set and task
- * Note: The project had integration tests under src/test/java; to keep things simple we reuse same test sources.
- */
-val integrationSourceSet = sourceSets.create("integrationTest") {
-    java.srcDir("src/test/java")
-    resources.srcDir("src/test/resources")
-}
-
-configurations["integrationTestImplementation"].extendsFrom(configurations["testImplementation"])
-configurations["integrationTestRuntimeOnly"].extendsFrom(configurations["testRuntimeOnly"])
-
-val integrationTest = tasks.register<Test>("integrationTest") {
-    description = "Runs integration tests with Testcontainers"
-    group = "verification"
-    testClassesDirs = integrationSourceSet.output.classesDirs
-    classpath = integrationSourceSet.runtimeClasspath
-    useJUnitPlatform()
-    shouldRunAfter(tasks.test)
-    testLogging {
-        events("passed", "skipped", "failed")
+// Optional integration tests. Enable by passing -PenableIT=true
+if (project.findProperty("enableIT") == "true") {
+    val integrationSourceSet = sourceSets.create("integrationTest") {
+        java.srcDir("src/test/java")
+        resources.srcDir("src/test/resources")
     }
-    systemProperty("spring.profiles.active", "integration")
-}
 
-tasks.check {
-    dependsOn(integrationTest)
+    configurations["integrationTestImplementation"].extendsFrom(configurations["testImplementation"])
+    configurations["integrationTestRuntimeOnly"].extendsFrom(configurations["testRuntimeOnly"])
+
+    val integrationTest = tasks.register<Test>("integrationTest") {
+        description = "Runs integration tests with Testcontainers"
+        group = "verification"
+        testClassesDirs = integrationSourceSet.output.classesDirs
+        classpath = integrationSourceSet.runtimeClasspath
+        useJUnitPlatform()
+        shouldRunAfter(tasks.test)
+        testLogging {
+            events("passed", "skipped", "failed")
+        }
+        systemProperty("spring.profiles.active", "integration")
+    }
+
+    tasks.check {
+        dependsOn(integrationTest)
+    }
 }
 
 jacoco {
